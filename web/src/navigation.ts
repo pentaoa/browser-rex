@@ -1,4 +1,4 @@
-import {hosts,localHost,groupedLocalHost,selectedHost,selectHost,preferredSession,hostDescription,type Host} from './hosts';
+import {hosts,localHost,groupedLocalHost,selectedHost,selectHost,hostDescription,type Host} from './hosts';
 
 export interface NavigationWindow {
   window_id: string;
@@ -11,13 +11,19 @@ export interface NavigationView {
   terminal_metadata?:Record<string,{title:string}>;
 }
 interface NavigationSession { session_id:string;label:string }
-interface HostGroup {
+interface SessionRow {
+  element:HTMLElement;
   items:HTMLElement;
-  sessions:HTMLElement;
-  status:HTMLElement;
-  rows:Map<string,HTMLElement>;
+  name:HTMLButtonElement;
+  create:HTMLButtonElement;
   summary?:string;
 }
+interface HostGroup {
+  sessions:HTMLElement;
+  status:HTMLElement;
+  rows:Map<string,SessionRow>;
+}
+interface SessionSummary { at:number; view?:NavigationView }
 const rail=document.querySelector<HTMLElement>('#sidebar-hosts')!;
 const horizontal=document.querySelector<HTMLElement>('#horizontal-tabs')!;
 const tabs=document.querySelector<HTMLElement>('#windows')!;
@@ -27,12 +33,13 @@ const footer=document.querySelector<HTMLElement>('#sidebar-footer')!;
 const currentHostCreate=document.querySelector<HTMLButtonElement>('#current-host-create')!;
 const groups=new Map<string,HostGroup>();
 const sessionLists=new Map<string,NavigationSession[]>();
-const views=new Map<string,NavigationView>();
-const loaded=new Map<string,{at:number;endpoint:string;session?:string}>();
+const views=new Map<string,Map<string,SessionSummary>>();
+const loaded=new Map<string,{at:number;endpoint:string}>();
 const SUMMARY_MAX_AGE=30_000;
 let current:NavigationView|undefined;
 let vertical=false;
 let controller:AbortController|undefined;
+let activeController:AbortController|undefined;
 let groupSignature='';
 let viewportVisible=true;
 
@@ -67,75 +74,87 @@ function requestSessionCreation(host:string){
   window.dispatchEvent(new CustomEvent('rexweb:create-session',{detail:host}));
 }
 currentHostCreate.addEventListener('click',()=>requestSessionCreation(selectedHost||groupedLocalHost()?.id||''));
-function mountCurrentTabs(group:{items:HTMLElement}){
-  // A selected host replaces its cached summary with the one live tab strip.
-  // Leave it attached on ordinary refreshes to preserve focus and node identity.
-  if(group.items.childNodes.length!==1||group.items.firstChild!==tabs)group.items.replaceChildren(tabs);
+function rememberSummary(host:string,session:string,view?:NavigationView){
+  let summaries=views.get(host);
+  if(!summaries)views.set(host,summaries=new Map());
+  summaries.set(session,{view,at:performance.now()});
 }
-function renderSessions(host:Host,group:HostGroup,shown?:NavigationView){
+function setSessionList(id:string,list:NavigationSession[],endpoint?:string){
+  sessionLists.set(id,list);
+  if(endpoint!==undefined)loaded.set(id,{at:performance.now(),endpoint});
+  const present=new Set(list.map(session=>session.session_id));
+  const summaries=views.get(id);
+  if(summaries)for(const session of summaries.keys())if(!present.has(session))summaries.delete(session);
+}
+function renderSessions(host:Host,group:HostGroup){
   const list=sessionLists.get(host.id)??[];
   const present=new Set(list.map(session=>session.session_id));
   for(const [id,row] of group.rows)if(!present.has(id)){
-    if(row.contains(group.items))group.sessions.after(group.items);
-    row.remove();group.rows.delete(id);
+    if(row.items.contains(tabs))horizontal.append(tabs);
+    row.element.remove();group.rows.delete(id);
   }
   let cursor=group.sessions.firstElementChild;
   for(const session of list){
     const id=session.session_id;
     let row=group.rows.get(id);
     if(!row){
-      row=document.createElement('section');row.dataset.sessionId=id;
+      const element=document.createElement('section');element.dataset.sessionId=id;
       const bar=document.createElement('div');bar.className='host-session-bar';
       const name=document.createElement('button');name.className='host-group-caption';name.type='button';
       name.addEventListener('click',()=>selectHost(host.id,{session:id}));
       const create=document.createElement('button');create.type='button';create.className='host-row-action';
       create.append(icon('plus'));
       create.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('rexweb:create-tab',{detail:{host:host.id,session:id}})));
-      bar.append(name,create);row.append(bar);
+      const items=document.createElement('div');items.className='host-group-tabs';
+      bar.append(name,create);element.append(bar,items);
+      row={element,items,name,create};
       group.rows.set(id,row);
     }
     const label=session.label||'Session';
-    const name=row.querySelector<HTMLButtonElement>('.host-group-caption')!;
+    const {element,items,name,create}=row;
     if(name.textContent!==label)name.textContent=label;
     name.title=!host.id&&groupedLocalHost()?`Built-in shell · ${label}`:label;
-    if(host.id===selectedHost&&id===shown?.session_id)name.setAttribute('aria-current','true');
-    else name.removeAttribute('aria-current');
-    const create=row.querySelector<HTMLButtonElement>('.host-row-action')!;
     create.title=`New tab in ${label}`;
     create.setAttribute('aria-label',create.title);
-    if(row!==cursor)group.sessions.insertBefore(row,cursor);else cursor=cursor.nextElementSibling;
+    if(element!==cursor)group.sessions.insertBefore(element,cursor);else cursor=cursor.nextElementSibling;
+    if(host.id===selectedHost&&id===current?.session_id){
+      name.setAttribute('aria-current','true');
+      if(items.firstElementChild!==tabs)items.replaceChildren(tabs);
+      row.summary=undefined;
+    }else{
+      name.removeAttribute('aria-current');
+      if(items.contains(tabs))horizontal.append(tabs);
+      renderSummary(host,group,row,views.get(host.id)?.get(id)?.view);
+    }
   }
-  const owner=shown&&group.rows.get(shown.session_id);
-  if(owner&&group.items.parentElement!==owner)owner.append(group.items);
-  group.items.hidden=!owner;
+  group.status.textContent='No sessions';
   group.status.hidden=list.length>0;
 }
-function backgroundTabs(host:Host){
-  const group=groups.get(host.id)!;
-  if(host.id===selectedHost){mountCurrentTabs(group);renderSessions(host,group,current);return;}
-  const view=views.get(host.id);
-  renderSessions(host,group,view);
-  const summary=JSON.stringify(view?.windows?.map(w=>[view.session_id,w.window_id,windowTitle(w,view.terminal_metadata),view.terminal_metadata?.[w.focused_block_id??'']?.title]));
-  if(group.summary===summary&&!group.items.contains(tabs)&&group.items.children.length===(view?.windows?.length??0))return;
-  group.summary=summary;group.items.replaceChildren();
-  for(const entry of view?.windows??[]){
-    const row=document.createElement('div');row.className='window-tab';row.dataset.active='false';
+function renderSummary(host:Host,group:HostGroup,row:SessionRow,view?:NavigationView){
+  const summary=JSON.stringify(view?.windows?.map(w=>[w.window_id,windowTitle(w,view.terminal_metadata),view.terminal_metadata?.[w.focused_block_id??'']?.title]));
+  if(row.summary===summary&&row.items.children.length===(view?.windows?.length??0))return;
+  row.summary=summary;row.items.replaceChildren();
+  if(!view)return;
+  for(const entry of view.windows??[]){
+    const tab=document.createElement('div');tab.className='window-tab';tab.dataset.active='false';
     const button=document.createElement('button');button.className='tab-select';
     const name=document.createElement('span');name.className='tab-label';
     const title=paintTitle(name,windowTitle(entry,view?.terminal_metadata),view?.terminal_metadata?.[entry.focused_block_id??'']?.title);
     button.append(icon('terminal'),name);button.title=title;
-    button.addEventListener('click',()=>selectHost(host.id,{session:view!.session_id,window:entry.window_id}));
+    button.addEventListener('click',()=>selectHost(host.id,{session:view.session_id,window:entry.window_id}));
     const close=document.createElement('button');close.className='tab-close';close.append(icon('close'));
     close.setAttribute('aria-label',`Close tab: ${title}`);close.title='Close tab and its terminals';
     close.addEventListener('click',()=>void (async()=>{
       close.disabled=true;
       try{
-        await request(host.id,'api/action',{op:'close-window',session:view!.session_id,window:entry.window_id});
-        views.set(host.id,await request(host.id,'api/session?'+new URLSearchParams({session:view!.session_id})));
-        if(vertical)backgroundTabs(host);
+        await request(host.id,'api/action',{op:'close-window',session:view.session_id,window:entry.window_id});
+        const next=await request(host.id,'api/session?'+new URLSearchParams({session:view.session_id}));
+        rememberSummary(host.id,view.session_id,next);
+        const latestGroup=groups.get(host.id);
+        if(vertical&&latestGroup)renderSessions(host,latestGroup);
       }catch{group.status.textContent='Could not close tab';group.status.hidden=false;close.disabled=false;}
     })());
-    row.append(button,close);group.items.append(row);
+    tab.append(button,close);row.items.append(tab);
   }
 }
 function renderGroups(){
@@ -173,72 +192,98 @@ function renderGroups(){
       }
       const sessions=document.createElement('div');sessions.className='host-sessions';
       const status=document.createElement('div');status.className='host-group-status';status.textContent='No sessions';
-      const items=document.createElement('div');items.className='host-group-tabs';
-      element.append(status,sessions,items);
-      groups.set(host.id,{items,sessions,status,rows:new Map()});
+      element.append(status,sessions);
+      groups.set(host.id,{sessions,status,rows:new Map()});
     }
   }
-  for(const host of all)backgroundTabs(host);
+  for(const host of all)renderSessions(host,groups.get(host.id)!);
 }
 async function request(host:string,path:string,body?:Record<string,unknown>,signal?:AbortSignal){
   const url=new URL(path,document.baseURI);if(host)url.searchParams.set('host',host);
   const response=await fetch(url,{signal,...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   if(!response.ok)throw Error(`HTTP ${response.status}`);return response.json();
 }
+async function readSummaries(host:Host,skip:string|undefined,signal:AbortSignal){
+  const sessions=sessionLists.get(host.id)??[];
+  for(const {session_id:id} of sessions){
+    if(signal.aborted)return;
+    const cached=views.get(host.id)?.get(id);
+    if(id===skip||(cached&&performance.now()-cached.at<SUMMARY_MAX_AGE))continue;
+    let view:NavigationView|undefined;
+    try{view=await request(host.id,'api/session?'+new URLSearchParams({session:id}),undefined,signal);}
+    catch{view=cached?.view;}
+    if(signal.aborted)return;
+    if(!sessionLists.get(host.id)?.some(session=>session.session_id===id))continue;
+    if(host.id===selectedHost&&current?.session_id===id)continue;
+    if(views.get(host.id)?.get(id)!==cached)continue;
+    rememberSummary(host.id,id,view);
+    const group=groups.get(host.id),row=group?.rows.get(id);
+    if(group&&row)renderSummary(host,group,row,view);
+  }
+}
 async function loadBackground(){
   controller?.abort();
   if(!vertical||document.hidden||!viewportVisible)return;
   controller=new AbortController();const signal=controller.signal;
-  // Read only the preferred/first session for each inactive host. No terminal
-  // data connections, mutations, automatic retries or background polling.
-  const queue=groupHosts().filter(h=>{
-    if(h.id===selectedHost)return false;
-    const cached=loaded.get(h.id),preferred=preferredSession(h.id);
-    return !cached||cached.endpoint!==h.endpoint||performance.now()-cached.at>=SUMMARY_MAX_AGE||(preferred!==undefined&&cached.session!==preferred);
-  });
+  // Read layout snapshots only, with at most one request in flight per host.
+  const queue=groupHosts().filter(host=>host.id!==selectedHost);
   await Promise.allSettled(Array.from({length:Math.min(4,queue.length)},async()=>{
     while(queue.length&&!signal.aborted){
       const host=queue.shift()!;
       try{
-        const result=await request(host.id,'api/sessions',undefined,signal);
-        const sessions:NavigationSession[]=result.sessions??[];
-        if(!signal.aborted)sessionLists.set(host.id,sessions);
-        const session=sessions.find(s=>s.session_id===preferredSession(host.id))??sessions[0];
-        if(session){const view=await request(host.id,'api/session?'+new URLSearchParams({session:session.session_id}),undefined,signal);if(!signal.aborted)views.set(host.id,view);}
-        else if(!signal.aborted)views.delete(host.id);
-        if(!signal.aborted)loaded.set(host.id,{at:performance.now(),endpoint:host.endpoint,session:session?.session_id});
-        if(!signal.aborted&&vertical&&host.id!==selectedHost)backgroundTabs(host);
+        const cached=loaded.get(host.id);
+        if(!cached||performance.now()-cached.at>=SUMMARY_MAX_AGE){
+          const result=await request(host.id,'api/sessions',undefined,signal);
+          if(signal.aborted)return;
+          setSessionList(host.id,result.sessions??[],host.endpoint);
+          renderSessions(host,groups.get(host.id)!);
+        }
+        await readSummaries(host,undefined,signal);
       }catch{const group=groups.get(host.id);if(!signal.aborted&&host.id!==selectedHost&&group){group.status.textContent='Connection unavailable';group.status.hidden=false;}}
     }
   }));
 }
+export function loadOtherSessionTabs(){
+  if(activeController||!vertical||document.hidden||!viewportVisible)return;
+  const host=groupHosts().find(host=>host.id===selectedHost);
+  const session=current?.session_id;
+  if(!host||!session)return;
+  const job=new AbortController();
+  activeController=job;
+  void readSummaries(host,session,job.signal).finally(()=>{if(activeController===job)activeController=undefined;});
+}
+function stopActiveSummaries(){
+  activeController?.abort();
+  activeController=undefined;
+}
 export function updateNavigation(view?:NavigationView){
-  current=view;if(view){
-    views.set(selectedHost,view);
-    loaded.set(selectedHost,{at:performance.now(),endpoint:hosts.find(h=>h.id===selectedHost)?.endpoint??'',session:view.session_id});
-  }
+  current=view;
+  if(view)rememberSummary(selectedHost,view.session_id,view);
   const active=view?.windows?.find(w=>w.window_id===view.active_window_id);
   const appTitle = view?.terminal_metadata?.[active?.focused_block_id ?? ""]?.title?.trim();
   paintTitle(document.querySelector('#content-title')!,appTitle || (active ? windowTitle(active,view?.terminal_metadata) : "Terminal"));
   if(vertical){
     const group=groups.get(selectedHost);
     const host=groupHosts().find(host=>host.id===selectedHost);
-    if(group&&host){mountCurrentTabs(group);renderSessions(host,group,view);}
+    if(group&&host)renderSessions(host,group);
   }
 }
 export function updateNavigationSessions(sessions:NavigationSession[]){
-  sessionLists.set(selectedHost,sessions);
   const host=groupHosts().find(host=>host.id===selectedHost);
   const group=groups.get(selectedHost);
-  if(vertical&&group&&host)renderSessions(host,group,current);
+  const previous=sessionLists.get(selectedHost)??[];
+  if(activeController&&(previous.length!==sessions.length||
+    previous.some(({session_id},index)=>session_id!==sessions[index]?.session_id)))stopActiveSummaries();
+  setSessionList(selectedHost,sessions,host?.endpoint);
+  if(vertical&&group&&host)renderSessions(host,group);
 }
 function setLayout(value:boolean, remember:boolean){
   vertical=value;document.body.dataset.layout=value?'vertical':'horizontal';
   toggle.setAttribute('aria-pressed',String(value));
   toggle.setAttribute('aria-label',value?'Use horizontal tabs':'Use vertical tabs');toggle.title=toggle.getAttribute('aria-label')!;
   rail.hidden=!value;footer.hidden=!value;
-  if(value){document.querySelector('#sidebar-connection')!.append(connection);renderGroups();void loadBackground();}
-  else{controller?.abort();horizontal.append(tabs);document.querySelector('.tab-bar')!.insertBefore(connection,horizontal);}
+  if(value){document.querySelector('#sidebar-connection')!.append(connection);renderGroups();void loadBackground();loadOtherSessionTabs();}
+  else{controller?.abort();stopActiveSummaries();horizontal.append(tabs);document.querySelector('.tab-bar')!.insertBefore(connection,horizontal);}
   if (remember) {
     try { localStorage.setItem('rexweb:tab-layout', value ? 'vertical' : 'horizontal'); } catch {}
   }
@@ -246,20 +291,23 @@ function setLayout(value:boolean, remember:boolean){
 }
 toggle.addEventListener('click',()=>setLayout(!vertical,true));
 window.addEventListener('rexweb:hosts-changed',()=>{
-  const present=new Set(groupHosts().map(host=>host.id));
-  for(const id of sessionLists.keys())if(!present.has(id)){sessionLists.delete(id);views.delete(id);loaded.delete(id);}
+  const endpoints=new Map(groupHosts().map(host=>[host.id,host.endpoint]));
+  for(const [id,entry] of loaded)if(endpoints.get(id)!==entry.endpoint){
+    sessionLists.delete(id);views.delete(id);loaded.delete(id);
+    if(id===selectedHost)stopActiveSummaries();
+  }
   if(vertical){renderGroups();void loadBackground();}
 });
 window.addEventListener('rexweb:navigate',()=>{
+  stopActiveSummaries();
   current=undefined;
   if(vertical){renderGroups();void loadBackground();}
 });
 window.addEventListener('rexweb:visibility',event=>{
   viewportVisible=!!(event as CustomEvent<boolean>).detail;
-  if(viewportVisible)void loadBackground();else controller?.abort();
+  if(viewportVisible)void loadBackground();else{controller?.abort();stopActiveSummaries();}
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)controller?.abort();else void loadBackground();});
-window.addEventListener('pagehide',()=>controller?.abort());
+window.addEventListener('pagehide',()=>{controller?.abort();stopActiveSummaries();});
 let preference: string | null = null;
 try { preference = localStorage.getItem('rexweb:tab-layout'); } catch {}
 setLayout(preference !== 'horizontal', false);

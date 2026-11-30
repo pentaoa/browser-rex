@@ -32,7 +32,7 @@ try{
  async function selectedTabs(host:string,count:number){
   await page.locator('.webterm-terminal.-connected').waitFor({timeout:30000});
   await page.waitForFunction(({host,count})=>{
-   const items=document.querySelector(`.host-group[data-host="${host}"] .host-group-tabs`);
+   const items=document.querySelector(`.host-group[data-host="${host}"] .host-group-tabs:has(>#windows)`);
    return items?.children.length===1&&items.firstElementChild?.id==='windows'&&items.querySelectorAll('.window-tab').length===count;
   },{host,count});
   assert.equal(await page.locator('#windows').count(),1,'more than one live tab strip');
@@ -65,9 +65,10 @@ try{
  await page.waitForFunction(()=>document.querySelectorAll('.host-group-tabs .window-tab').length===8);
  assert.deepEqual(await page.locator('#windows .tab-label').allTextContents(),['shell','shell']);
  assert.deepEqual(await page.locator(`.host-group[data-host="${ids.gamma}"] .tab-label`).allTextContents(),['Build runner','Release notes']);
- await page.keyboard.insertText("printf '\\033]0;Example application\\007'");
+ await page.keyboard.insertText("sleep 1.3; printf '\\033]0;Example application\\007'");
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>document.querySelector('#content-title')?.textContent==='Example application');
+ assert.equal(await page.title(),'Browser Rex','the title sequence terminator appeared as a browser notification');
  assert.deepEqual(await page.locator('#windows .tab-label').allTextContents(),['Example application','shell']);
  await page.keyboard.insertText("printf '\\033]0;⠹ Example application\\007'");
  await page.keyboard.press('Enter');
@@ -204,6 +205,20 @@ try{
  assert.equal(new URL(tab.url()).searchParams.get('host'),ids.beta);
  await page.waitForURL(url=>url.searchParams.get('session')===session);
  await older.locator('#windows').waitFor();
+ const newer=beta.locator(`[data-session-id="${createdSession}"]`);
+ const beforeReload=sockets;
+ await page.reload();
+ await selectedTabs(ids.beta,2);
+ await newer.locator('.tab-select').waitFor();
+ const archive=page.locator(`.host-group[data-host="${ids.gamma}"]`);
+ await archive.locator(`[data-session-id="${session}"] .tab-select`).first().waitFor();
+ await archive.locator(`[data-session-id="${createdSession}"] .tab-select`).waitFor();
+ assert.equal(sockets,beforeReload+1,'inactive session previews opened terminal sockets');
+ await newer.locator('.tab-select').click();
+ await page.waitForURL(url=>url.searchParams.get('session')===createdSession);
+ await selectedTabs(ids.beta,1);
+ assert.equal(await older.locator('.tab-select').count(),2,'previous session lost its tabs');
+ assert.equal(await newer.locator('.tab-select').count(),1,'selected session has duplicate tabs');
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({result:'passed',checks:['reference sidebar/topbar geometry','rounded content/pill tabs','layout preserves terminal and socket','native per-host sidebar groups','no duplicate cached/live rows after repeated host changes','same-name windows remain selectable','local and remote application titles update automatic tabs','explicit window labels override automatic titles','single labeled footer control','cross-host tab selection','search/keyboard/custom host picker','history','safe long labels','input after resize','persistent layout','320/390px popover bounds','light/dark'],browserErrors:errors.length}));
 }catch(error){

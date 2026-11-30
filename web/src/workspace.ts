@@ -2,7 +2,7 @@ import type { WebTerminal } from "./webterm/terminal";
 import { bindWorkspaceViewport } from "./viewport";
 import { previewSplit, type Layout, type Rect } from "./layout";
 import { hosts, localHost, selectedHost, selectHost, hostDialogOpen, hostPickerOpen, openHosts } from "./hosts";
-import { paintTitle, updateNavigation, updateNavigationSessions, windowTitle } from "./navigation";
+import { loadOtherSessionTabs, paintTitle, updateNavigation, updateNavigationSessions, windowTitle } from "./navigation";
 import { WorkspaceUpdates } from "./updates";
 import { bindDialog, dismissDialog } from "./dialog";
 
@@ -346,6 +346,7 @@ async function refresh() {
     if(!id)renderIfChanged();
     if(status.dataset.kind==="connection")status.textContent="";
     void loadCapabilities();
+    loadOtherSessionTabs();
     return true;
   } catch (error) {
     if(controller.signal.aborted||generation!==refreshGeneration)return;

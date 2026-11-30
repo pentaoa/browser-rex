@@ -136,11 +136,11 @@ try{
     await frame.getByRole('button',{name:'New tab',exact:true}).click();
     await until(async()=> (await getView(session)).windows.length===2,'new tab missing');
     const current=(await getView(session)).active_window_id;assert.notEqual(current,original);
-    await frame.locator('.window-tab[data-active="false"] .tab-close').click();
+    await frame.locator('#windows .window-tab[data-active="false"] .tab-close').click();
     await until(async()=> (await getView(session)).windows.length===1,'background tab did not close');
     assert.equal((await getView(session)).active_window_id,current,'background close changed selection');
     await until(()=>frame.evaluate(()=>document.activeElement instanceof HTMLTextAreaElement),'background tab close did not restore input');
-    await frame.locator('.tab-close').click();await frame.locator('.empty-state').waitFor();
+    await frame.locator('#windows .tab-close').click();await frame.locator('.empty-state').waitFor();
     assert.equal((await getView(session)).windows?.length??0,0,'last tab did not close');
     await frame.locator('.empty-state button').click();await frame.locator('.webterm-terminal.-connected').waitFor();
     await until(()=>frame.evaluate(()=>document.activeElement instanceof HTMLTextAreaElement),'reopened tab lost focus');
@@ -154,11 +154,11 @@ try{
     // A server layout change also remounts panes in the paused document. Its
     // asynchronous renderer must not steal the active document's new pane.
     await second.getByRole('button',{name:'New tab',exact:true}).click();
-    await until(async()=>await second.locator('.window-tab').count()===2,'second viewer tab missing');
+    await until(async()=>await second.locator('#windows .window-tab').count()===2,'second viewer tab missing');
     await second.locator('.webterm-terminal.-connected').waitFor();await Bun.sleep(1700);
     await frame.locator('.webterm-terminal.-paused').waitFor();
-    await second.locator('.window-tab[data-active="true"] .tab-close').click();
-    await until(async()=>await second.locator('.window-tab').count()===1,'second viewer tab close missing');
+    await second.locator('#windows .window-tab[data-active="true"] .tab-close').click();
+    await until(async()=>await second.locator('#windows .window-tab').count()===1,'second viewer tab close missing');
     await second.locator('.webterm-terminal.-connected').waitFor();await Bun.sleep(1700);
     await frame.locator('.webterm-terminal.-paused').waitFor();
     await second.keyboard.insertText("printf '\\137\\137HANDOFF_OK\\137\\137\\n'");await second.keyboard.press('Enter');
@@ -180,7 +180,7 @@ try{
       await page.setViewportSize({width,height:844});
       await frame.waitForFunction(()=>document.body.getBoundingClientRect().right<=innerWidth+1);
       assert(await frame.evaluate(()=>[...document.querySelectorAll('.connection-picker,.toolbar-actions')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;})),'mobile toolbar overflow');
-      assert(await frame.locator('.tab-close').isVisible(),'close button hidden on small viewport');
+      assert(await frame.locator('#windows .tab-close').isVisible(),'close button hidden on small viewport');
     }
     assert.deepEqual(errors,[]);console.log(JSON.stringify({embedded,checks:['initial textarea focus','beforeinput-only text','native IME preedit/commit','no confirming Enter leak','capture exactly once','padding click','physical/control keys','dialog focus','macOS shortcuts','split IME anchor','background/last tab close','same-pane tab/iframe handoff','320/390px layout'],result:'passed'}));
     await cdp.detach();await page.close();await action(session,{op:'destroy'});

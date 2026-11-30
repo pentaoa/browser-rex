@@ -22,7 +22,6 @@ const options = document.querySelector<HTMLElement>("#host-options")!;
 export let hosts: Host[] = [];
 export const groupedLocalHost = () => hosts.find(host => host.id === configuredLocalGroup);
 export const hostPickerOpen = () => popover.matches(":popover-open");
-export const preferredSession = (host: string) => lastSessions.get(host);
 let filtered: Host[] = [];
 let highlighted = 0;
 
