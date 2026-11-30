@@ -1,4 +1,10 @@
-<h1 align="center">Browser Rex</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/browser-rex-title-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/browser-rex-title-light.png">
+    <img src="docs/media/browser-rex-title-light.png" alt="Browser Rex" width="552">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>English</strong> &nbsp; / &nbsp; <a href="README.zh-CN.md">简体中文</a>
