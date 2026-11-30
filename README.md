@@ -23,6 +23,19 @@
 </p>
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/workspace-light.png">
+    <img src="docs/media/workspace-light.png" alt="Browser Rex demo workspace with a host sidebar, vertical tabs, and two terminal panes">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="docs/media/workspace.png">Dark screenshot</a> &nbsp; / &nbsp;
+  <a href="docs/media/workspace-light.png">Light screenshot</a>
+</p>
+
+<p align="center">
   <a href="#quick-start"><strong>Get started</strong></a> &nbsp; / &nbsp;
   <a href="docs/usage.md">Configuration &amp; operations</a> &nbsp; / &nbsp;
   <a href="SPEC.md">Protocol support</a> &nbsp; / &nbsp;
@@ -92,4 +105,6 @@ make input-browser layout-browser loading-browser theme-browser
 
 `make smoke` requires Linux user namespaces. For packaging see [RELEASING.md](RELEASING.md).
 
-Browser Rex starts from the MIT-licensed [rcarmo/rexweb](https://github.com/rcarmo/rexweb) project. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) for the retained licenses and dependency provenance.
+## Acknowledgments
+
+Browser Rex was inspired by Rui Carmo’s Rex Web and began with its MIT-licensed code. Browser Rex is maintained independently. [Rex Web upstream](https://github.com/rcarmo/rexweb) · [License and copyright notices](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

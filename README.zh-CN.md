@@ -7,6 +7,19 @@
 <p align="center"><strong>支持原生 Rex 主机的自托管浏览器终端</strong></p>
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/workspace-light.png">
+    <img src="docs/media/workspace-light.png" alt="Browser Rex 示例工作区，包含主机侧栏、纵向标签和两个终端窗格">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="docs/media/workspace.png">深色截图</a> &nbsp; / &nbsp;
+  <a href="docs/media/workspace-light.png">浅色截图</a>
+</p>
+
+<p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a> &nbsp; / &nbsp;
   <a href="docs/usage.md#systemd">systemd 部署</a> &nbsp; / &nbsp;
   <a href="docs/usage.md">配置参考</a> &nbsp; / &nbsp;
@@ -48,4 +61,6 @@ make check race smoke
 make browser-smoke
 ```
 
-项目以 MIT 授权的 [rcarmo/rexweb](https://github.com/rcarmo/rexweb) 为起点。原作者署名与组件许可见 [LICENSE](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICES.md)。
+## 致谢
+
+Browser Rex 受到 Rui Carmo 的 Rex Web 启发，以其 MIT 许可的代码为起点，现独立维护。[Rex Web 上游仓库](https://github.com/rcarmo/rexweb) · [许可证和版权声明](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
